@@ -38,6 +38,40 @@
 
 ## 安装
 
+### 一行命令（推荐）
+
+**Windows**（PowerShell）：
+
+```powershell
+irm https://raw.githubusercontent.com/iibeibei/uvv/main/install.ps1 | iex
+```
+
+**Linux / macOS**：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/iibeibei/uvv/main/install.sh | sh
+```
+
+国内网络建议走镜像：
+
+```powershell
+# Windows
+irm https://gh-proxy.com/https://raw.githubusercontent.com/iibeibei/uvv/main/install.ps1 | iex
+```
+
+```bash
+# Linux / macOS
+curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/iibeibei/uvv/main/install.sh | sh
+```
+
+脚本会：检测平台架构 → 从 Release 下载对应产物（镜像优先）→ 解压 → 写入 PATH → 打印版本验证。
+
+| 环境变量 | 作用 |
+|---|---|
+| `UVV_INSTALL_DIR` | 自定义安装目录（Windows 默认 `%LOCALAPPDATA%\uvv`，Unix 默认 `~/.local/bin`） |
+| `UVV_NO_MIRROR=1` | 跳过镜像直连 GitHub（install.sh） |
+| `UVV_NO_PATH=1` | 不修改 PATH，仅落盘（install.ps1） |
+
 ### 下载预编译二进制
 
 前往 [Releases](https://github.com/iibeibei/uvv/releases) 下载对应平台的文件，重命名为 `uvv`（Windows 为 `uvv.exe`），放进 PATH 中的任意目录：

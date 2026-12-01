@@ -1,8 +1,9 @@
 [package]
 name = "uvv"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Terminal UI manager for uv-managed Python projects"
+authors = ["iibeibei <iibeibei@users.noreply.github.com>"]
 license = "MIT"
 repository = "https://github.com/iibeibei/uvv"
 readme = "README.md"

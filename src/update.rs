@@ -8,10 +8,7 @@ use std::process::Stdio;
 
 use crate::proc::base_command;
 
-const REPO: &str = "iibeibei/uvv";
-
-/// GitHub 加速镜像，用法：`{MIRROR}{原始 URL}`
-const MIRROR: &str = "https://gh-proxy.com/";
+use crate::meta::{MIRROR, REPO};
 
 #[derive(Debug, Clone)]
 pub struct ReleaseInfo {
@@ -22,7 +19,7 @@ pub struct ReleaseInfo {
 }
 
 pub fn current_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    crate::meta::VERSION
 }
 
 /// 当前平台对应的产物文件名

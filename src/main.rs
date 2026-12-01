@@ -2,6 +2,7 @@
 //! 在当前目录直接运行 `uvv` 即进入 TUI，所有 uv 操作都在当前目录执行。
 
 mod app;
+mod meta;
 mod pipenv;
 mod proc;
 mod project;
@@ -27,7 +28,9 @@ use app::{App, AppEvent};
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("uvv {}", env!("CARGO_PKG_VERSION"));
+        println!("{} {}", meta::NAME, meta::VERSION);
+        println!("{}", meta::REPO_URL);
+        println!("by {}", meta::AUTHOR);
         return Ok(());
     }
 
@@ -42,6 +45,12 @@ fn main() -> io::Result<()> {
     }
     if args.iter().any(|a| a == "--selftest") {
         return selftest(&mut app);
+    }
+    if args.iter().any(|a| a == "--dump-help") {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        app.handle_key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE));
+        print!("{}", render_snapshot(&mut app));
+        return Ok(());
     }
     if args.iter().any(|a| a == "--dump-python") {
         use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

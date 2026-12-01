@@ -536,6 +536,7 @@ const HELP_LINES: &[(&str, &str)] = &[
     ("Enter", "执行当前操作，或在依赖面板移除选中包"),
     ("PgUp / PgDn", "滚动输出日志（g / G 跳到首尾）"),
     ("Esc / x", "中止正在运行的 uv 命令"),
+    ("Ctrl+U", "检查并安装新版本"),
     ("R", "重新扫描当前目录的项目状态"),
     ("q / Ctrl+C", "退出"),
     ("", "操作快捷键（左侧面板可直接按字母）"),
@@ -554,6 +555,10 @@ const HELP_LINES: &[(&str, &str)] = &[
     ("o", "uv pip list --outdated — 检查可升级"),
     ("c", "uv cache clean — 清理缓存"),
     ("i", "uv init — 初始化项目"),
+    ("m", "从 Pipenv / requirements.txt 迁移到 uv"),
+    ("", ""),
+    ("仓库", "github.com/iibeibei/uvv"),
+    ("作者", "iibeibei"),
 ];
 
 fn draw_help(f: &mut Frame, area: Rect) {
