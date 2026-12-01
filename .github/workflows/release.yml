@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  BINARY_NAME: uvv
+
+jobs:
+  build:
+    name: build ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: windows-x86_64
+            archive: uvv-windows-x86_64.zip
+
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            label: linux-x86_64
+            archive: uvv-linux-x86_64.tar.gz
+
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            label: macos-aarch64
+            archive: uvv-macos-aarch64.tar.gz
+
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            label: macos-x86_64
+            archive: uvv-macos-x86_64.tar.gz
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-
+
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="target/${{ matrix.target }}/release/${BINARY_NAME}"
+          test -f "$BIN"
+          mkdir -p dist/pkg
+          cp "$BIN" "dist/pkg/${BINARY_NAME}"
+          cp README.md LICENSE dist/pkg/
+          chmod +x "dist/pkg/${BINARY_NAME}"
+          tar -czf "dist/${{ matrix.archive }}" -C dist/pkg .
+          ls -lh dist/
+
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = "target/${{ matrix.target }}/release/${env:BINARY_NAME}.exe"
+          if (-not (Test-Path $bin)) { throw "binary not found: $bin" }
+          New-Item -ItemType Directory -Force -Path dist/pkg | Out-Null
+          Copy-Item $bin "dist/pkg/${env:BINARY_NAME}.exe"
+          Copy-Item README.md, LICENSE dist/pkg/
+          Compress-Archive -Path "dist/pkg/*" -DestinationPath "dist/${{ matrix.archive }}" -Force
+          Get-ChildItem dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: dist/${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lhR artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          draft: false
+          prerelease: false

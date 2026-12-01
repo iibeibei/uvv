@@ -1,0 +1,16 @@
+# 构建产物
+/target
+**/target
+*.exe
+*.pdb
+*.dSYM
+
+# 本地环境配置（含私有镜像、链接器设置）
+.cargo/
+cargo-fetch.log
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+*.rs.bk
