@@ -7,6 +7,7 @@ mod proc;
 mod project;
 mod reqs;
 mod ui;
+mod update;
 
 use std::io;
 use std::sync::mpsc;
@@ -29,6 +30,8 @@ fn main() -> io::Result<()> {
         println!("uvv {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+
+    update::cleanup_old_binary();
 
     let cwd = std::env::current_dir()?;
     let uv_version = proc::uv_version();
@@ -69,6 +72,64 @@ fn main() -> io::Result<()> {
         eprintln!("[status] {}", app.status);
         return Ok(());
     }
+    if let Some(pos) = args.iter().position(|a| a == "--self-update-url") {
+        // 调试用：用任意 URL（含 file://）走一遍下载-解压-替换
+        let Some(url) = args.get(pos + 1).cloned() else {
+            eprintln!("用法: uvv --self-update-url <url>");
+            return Ok(());
+        };
+        let asset = update::asset_name().unwrap_or("uvv-package").to_string();
+        let info = update::ReleaseInfo {
+            tag: "local".to_string(),
+            version: "local".to_string(),
+            asset,
+            url,
+        };
+        match update::download_and_replace(&info, |m| println!("  {m}")) {
+            Ok(()) => println!("[ok] 替换完成"),
+            Err(e) => {
+                eprintln!("[err] {e}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--self-update") {
+        let info = match update::check() {
+            Ok(Some(i)) => i,
+            Ok(None) => {
+                println!("已是最新版本 v{}", update::current_version());
+                return Ok(());
+            }
+            Err(e) => {
+                eprintln!("检查更新失败：{e}");
+                std::process::exit(1);
+            }
+        };
+        println!("v{} → {}", update::current_version(), info.tag);
+        match update::download_and_replace(&info, |m| println!("  {m}")) {
+            Ok(()) => println!("[ok] 已更新，重启后生效"),
+            Err(e) => {
+                eprintln!("[err] {e}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--check-update") {
+        match update::check() {
+            Ok(Some(i)) => {
+                println!("发现新版本 {}（当前 v{}）", i.tag, update::current_version());
+                println!("产物 {} · {}", i.asset, i.url);
+            }
+            Ok(None) => println!("已是最新版本 v{}", update::current_version()),
+            Err(e) => {
+                eprintln!("检查失败：{e}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--dump-migrate") {
         use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         app.handle_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
@@ -93,6 +154,12 @@ fn main() -> io::Result<()> {
     }
     if let Some(pos) = args.iter().position(|a| a == "--exec") {
         return exec_once(&mut app, args[pos + 1..].to_vec());
+    }
+
+    if args.iter().any(|a| a == "--no-update-check")
+        || std::env::var("UVV_NO_UPDATE_CHECK").is_ok()
+    {
+        app.update_enabled = false;
     }
 
     // 未安装 uv 时不退出，进入 TUI 内的安装引导页
@@ -333,6 +400,8 @@ fn drain_until_idle(app: &mut App, rx: &mpsc::Receiver<AppEvent>, secs: u64) {
             Ok(AppEvent::Cmd(msg)) => app.handle_cmd(msg),
             Ok(AppEvent::Installed(list)) => app.set_installed(list),
             Ok(AppEvent::Removed(r)) => app.handle_removed(r),
+            Ok(AppEvent::UpdateAvailable(info)) => app.handle_update_available(info),
+            Ok(AppEvent::UpdateDone(r)) => app.handle_update_done(r),
             Ok(_) => {}
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -428,6 +497,7 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: &mut App) -> 
     // 启动即加载当前虚拟环境已安装版本（uv 缺失时跳过）
     if !app.uv_missing {
         app.bootstrap();
+        app.start_update_check();
     }
 
     // 独立输入线程：键盘事件 + 定时 tick（驱动 spinner）
@@ -463,6 +533,8 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: &mut App) -> 
             Ok(AppEvent::Cmd(msg)) => app.handle_cmd(msg),
             Ok(AppEvent::Installed(list)) => app.set_installed(list),
             Ok(AppEvent::Removed(r)) => app.handle_removed(r),
+            Ok(AppEvent::UpdateAvailable(info)) => app.handle_update_available(info),
+            Ok(AppEvent::UpdateDone(r)) => app.handle_update_done(r),
             Err(_) => break,
         }
 

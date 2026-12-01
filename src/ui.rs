@@ -229,6 +229,12 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
             Style::new().fg(Color::Green),
         ));
     }
+    if let Some(u) = app.update.as_ref() {
+        left_spans.push(Span::styled(
+            format!("  \u{2191} {}", u.tag),
+            Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+        ));
+    }
     left_spans.push(Span::styled(
         format!("  {}", app.project.root.display()),
         Style::new().fg(Color::DarkGray),
@@ -746,6 +752,7 @@ fn draw_confirm(f: &mut Frame, app: &App, area: Rect) {
         crate::app::ConfirmAction::ForcePin { .. } => "确认强制写入",
         crate::app::ConfirmAction::MigratePipenv
         | crate::app::ConfirmAction::MigrateRequirements => "确认迁移",
+        crate::app::ConfirmAction::Update { .. } => "确认更新",
     };
     lines.push(Line::from(""));
     lines.push(Line::from(vec![

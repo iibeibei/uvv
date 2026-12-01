@@ -16,6 +16,10 @@ pub enum AppEvent {
     Installed(Vec<(String, String)>),
     /// .venv 删除结果
     Removed(Result<(), String>),
+    /// 版本检查结果
+    UpdateAvailable(Option<crate::update::ReleaseInfo>),
+    /// 更新执行结果
+    UpdateDone(Result<(), String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -46,6 +50,7 @@ pub enum ConfirmAction {
     ForcePin { version: String },
     MigratePipenv,
     MigrateRequirements,
+    Update { version: String },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -226,6 +231,10 @@ pub struct App {
     pub picker: Option<Picker>,
     /// 待执行命令队列（例如 install 成功后自动 pin）
     pub queue: std::collections::VecDeque<Vec<String>>,
+    /// 检测到的新版本
+    pub update: Option<crate::update::ReleaseInfo>,
+    pub update_checked: bool,
+    pub update_enabled: bool,
     /// 未检测到 uv 时进入安装引导
     pub uv_missing: bool,
     pub setup: Option<SetupState>,
@@ -301,6 +310,9 @@ impl App {
             confirm: None,
             picker: None,
             queue: std::collections::VecDeque::new(),
+            update: None,
+            update_checked: false,
+            update_enabled: true,
             uv_missing,
             setup,
             busy: false,
@@ -400,6 +412,10 @@ impl App {
         }
         if k.modifiers.contains(KeyModifiers::CONTROL) && matches!(k.code, KeyCode::Char('c')) {
             self.quit = true;
+            return;
+        }
+        if k.modifiers.contains(KeyModifiers::CONTROL) && matches!(k.code, KeyCode::Char('u')) {
+            self.start_update();
             return;
         }
         // 安装引导页独占键盘
@@ -624,6 +640,7 @@ impl App {
                 }
                 ConfirmAction::ForcePin { version } => self.force_pin_python(version),
                 ConfirmAction::MigratePipenv => self.run_migrate(),
+                ConfirmAction::Update { version } => self.run_update(version),
                 ConfirmAction::MigrateRequirements => self.run_migrate_reqs(),
             }
         }
@@ -1209,7 +1226,117 @@ impl App {
         self.run_uv(args);
     }
 
-    // ---------- 命令执行 ----------
+    // ---------- 自更新 ----------
+
+    /// 启动后台版本检查（每个进程只查一次）
+    pub fn start_update_check(&mut self) {
+        if self.update_checked || !self.update_enabled || self.uv_missing {
+            return;
+        }
+        let Some(tx) = self.tx.clone() else { return };
+        self.update_checked = true;
+        std::thread::spawn(move || {
+            let found = crate::update::check().ok().flatten();
+            let _ = tx.send(AppEvent::UpdateAvailable(found));
+        });
+    }
+
+    pub fn handle_update_available(&mut self, info: Option<crate::update::ReleaseInfo>) {
+        match info {
+            Some(i) => {
+                self.push_log(
+                    3,
+                    format!(
+                        "发现新版本 {}（当前 v{}），按 Ctrl+U 更新",
+                        i.tag,
+                        crate::update::current_version()
+                    ),
+                );
+                self.status = format!("新版本 {} 可用", i.tag);
+                self.update = Some(i);
+            }
+            None => {
+                if self.update.is_none() {
+                    self.push_log(
+                        3,
+                        format!("已是最新版本 v{}", crate::update::current_version()),
+                    );
+                }
+            }
+        }
+    }
+
+    fn start_update(&mut self) {
+        if let Some(info) = self.update.clone() {
+            self.confirm = Some(Confirm {
+                title: "更新 uvv".to_string(),
+                message: format!(
+                    "当前 v{} → 最新 {}\n将下载 {} 并替换当前可执行文件\n替换后需重启 uvv 生效",
+                    crate::update::current_version(),
+                    info.tag,
+                    info.asset
+                ),
+                action: ConfirmAction::Update {
+                    version: info.version.clone(),
+                },
+            });
+        } else {
+            // 没有已知更新：重新检查一次
+            self.push_log(3, "正在检查更新…".to_string());
+            self.status = "检查更新中…".to_string();
+            self.update_checked = false;
+            self.start_update_check();
+        }
+    }
+
+    fn run_update(&mut self, version: String) {
+        let Some(info) = self.update.clone() else {
+            self.push_log(1, "[!] 没有可用的更新信息".to_string());
+            return;
+        };
+        let Some(tx) = self.tx.clone() else { return };
+
+        self.busy = true;
+        self.busy_start = Some(std::time::Instant::now());
+        self.busy_label = format!("更新到 v{version}");
+        self.auto_scroll = true;
+        self.status = format!("正在更新到 v{version}…");
+        self.push_log(2, format!("$ self-update → v{version}"));
+
+        std::thread::spawn(move || {
+            let tx2 = tx.clone();
+            let r = crate::update::download_and_replace(&info, |msg| {
+                let _ = tx2.send(AppEvent::Cmd(CmdMsg::Line(Stream::Out, format!("  {msg}"))));
+            });
+            let _ = tx.send(AppEvent::UpdateDone(r));
+        });
+    }
+
+    pub fn handle_update_done(&mut self, result: Result<(), String>) {
+        self.busy = false;
+        self.busy_start = None;
+        self.busy_label.clear();
+        match result {
+            Ok(()) => {
+                let v = self
+                    .update
+                    .as_ref()
+                    .map(|i| i.tag.clone())
+                    .unwrap_or_default();
+                self.push_log(3, format!("[ok] 已更新到 {v}，重启 uvv 生效"));
+                self.status = "已更新，重启生效".to_string();
+                self.update = None;
+            }
+            Err(e) => {
+                self.push_log(1, format!("[err] 更新失败：{e}"));
+                self.push_log(
+                    3,
+                    "可手动从 Releases 页面下载对应平台产物替换".to_string(),
+                );
+                self.status = "更新失败".to_string();
+            }
+        }
+    }
 
     // ---------- 安装引导 ----------
 

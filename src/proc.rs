@@ -35,7 +35,7 @@ pub fn new_registry() -> Registry {
     Arc::new(Mutex::new(Vec::new()))
 }
 
-fn base_command(program: &str) -> Command {
+pub fn base_command(program: &str) -> Command {
     let mut c = Command::new(program);
     c.stdin(Stdio::null());
     #[cfg(windows)]

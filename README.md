@@ -147,6 +147,25 @@ uvv --dump-migrate
 uvv --selftest                 # 键盘状态机 + 命令链路自检
 ```
 
+## 自动更新
+
+启动后会在后台检查 GitHub Releases（不阻塞界面）：
+
+- 有新版本时标题栏显示 `↑ v1.0.1`，日志同时给出提示
+- 按 `Ctrl+U` 弹出确认框，确认后自动下载对应平台产物、解压并替换当前可执行文件
+- 替换完成后重启 `uvv` 生效；Windows 会留下 `uvv.old.exe`，下次启动自动清理
+
+也可以非交互执行：
+
+```bash
+uvv --check-update     # 只检查，对比当前版本
+uvv --self-update      # 直接下载并替换
+```
+
+跳过检查：`uvv --no-update-check`，或设置环境变量 `UVV_NO_UPDATE_CHECK=1`。
+
+> 更新包从 GitHub CDN（`objects.githubusercontent.com`）下载。若在代理环境下失败，程序会自动尝试绕过代理直连一次；仍失败会提示从 Releases 页面手动下载替换。
+
 ## 平台说明
 
 | 平台 | 状态 | 备注 |
