@@ -10,6 +10,9 @@ use crate::proc::base_command;
 
 const REPO: &str = "iibeibei/uvv";
 
+/// GitHub 加速镜像，用法：`{MIRROR}{原始 URL}`
+const MIRROR: &str = "https://gh-proxy.com/";
+
 #[derive(Debug, Clone)]
 pub struct ReleaseInfo {
     pub tag: String,
@@ -44,13 +47,28 @@ fn run(mut cmd: std::process::Command) -> Option<std::process::Output> {
 }
 
 fn curl_get(url: &str) -> Option<String> {
-    let mut cmd = base_command("curl");
-    cmd.args(["-sSfL", "--max-time", "15", "-H", "Accept: application/vnd.github+json", url]);
-    let out = run(cmd)?;
-    if !out.status.success() {
-        return None;
+    // 先直连 API，失败再走镜像
+    for u in [url.to_string(), format!("{MIRROR}{url}")] {
+        let mut cmd = base_command("curl");
+        cmd.args([
+            "-sSfL",
+            "--max-time",
+            "15",
+            "-H",
+            "Accept: application/vnd.github+json",
+        ]);
+        cmd.arg(&u);
+        let Some(out) = run(cmd) else { continue };
+        if !out.status.success() {
+            continue;
+        }
+        let body = String::from_utf8_lossy(&out.stdout).to_string();
+        // 镜像可能返回 HTML 错误页，只接受 JSON
+        if body.trim_start().starts_with('{') {
+            return Some(body);
+        }
     }
-    Some(String::from_utf8_lossy(&out.stdout).to_string())
+    None
 }
 
 fn parse_version(v: &str) -> Vec<u32> {
@@ -107,16 +125,32 @@ pub fn check() -> Result<Option<ReleaseInfo>, String> {
     }))
 }
 
-fn download(url: &str, dest: &Path) -> Result<(), String> {
+fn download(url: &str, dest: &Path, log: &dyn Fn(&str)) -> Result<(), String> {
+    let mirror = format!("{MIRROR}{url}");
+    let attempts: [(String, bool, &str); 3] = [
+        (mirror, false, "镜像 gh-proxy"),
+        (url.to_string(), false, "源站"),
+        (url.to_string(), true, "源站直连"),
+    ];
+
     let mut last = String::new();
-    // 先按系统代理走一遍，失败再直连试一次（国内常见：API 通但 CDN 需要绕过代理）
-    for noproxy in [false, true] {
+    for (target, noproxy, label) in attempts.iter() {
         let _ = std::fs::remove_file(dest);
+        log(&format!("下载（{label}）…"));
         let mut cmd = base_command("curl");
-        cmd.args(["-sSfL", "--retry", "2", "--retry-delay", "1", "--max-time", "300", "-o"]);
+        cmd.args([
+            "-sSfL",
+            "--retry",
+            "1",
+            "--retry-delay",
+            "1",
+            "--max-time",
+            "180",
+            "-o",
+        ]);
         cmd.arg(dest);
-        cmd.arg(url);
-        if noproxy {
+        cmd.arg(target);
+        if *noproxy {
             cmd.args(["--noproxy", "*"]);
         }
         let out = run(cmd).ok_or_else(|| "无法启动 curl".to_string())?;
@@ -125,8 +159,9 @@ fn download(url: &str, dest: &Path) -> Result<(), String> {
         }
         last = String::from_utf8_lossy(&out.stderr).trim().to_string();
     }
+
     Err(format!(
-        "下载失败：{last}\n提示：Release 资产来自 GitHub CDN，若使用代理请确认放行 objects.githubusercontent.com，或从 Releases 页面手动下载"
+        "下载失败：{last}\n提示：已依次尝试 gh-proxy 镜像、源站与直连；仍失败可从 Releases 页面手动下载替换"
     ))
 }
 
@@ -198,8 +233,8 @@ pub fn download_and_replace<F: Fn(&str)>(info: &ReleaseInfo, log: F) -> Result<(
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建临时目录失败：{e}"))?;
 
     let archive = dir.join(&info.asset);
-    log(&format!("下载 {} …", info.asset));
-    download(&info.url, &archive)?;
+    log(&format!("获取 {} …", info.asset));
+    download(&info.url, &archive, &log)?;
 
     log("解压安装包…");
     extract(&archive, &dir)?;

@@ -164,7 +164,9 @@ uvv --self-update      # 直接下载并替换
 
 跳过检查：`uvv --no-update-check`，或设置环境变量 `UVV_NO_UPDATE_CHECK=1`。
 
-> 更新包从 GitHub CDN（`objects.githubusercontent.com`）下载。若在代理环境下失败，程序会自动尝试绕过代理直连一次；仍失败会提示从 Releases 页面手动下载替换。
+> 更新包默认走 [`gh-proxy.com`](https://gh-proxy.com/) 镜像加速下载；镜像失败时依次回退到源站（沿用系统代理）与源站直连。三者都失败才提示手动下载。
+
+国内网络下 `api.github.com` 通常可达而 `objects.githubusercontent.com` 不稳定，镜像能显著提高成功率。
 
 ## 平台说明
 
