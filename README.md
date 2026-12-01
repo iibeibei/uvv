@@ -193,8 +193,6 @@ cargo build --release
 | `src/pipenv.rs` | Pipenv → uv 迁移 |
 | `src/reqs.rs` | requirements.txt → uv 迁移 |
 
-`legacy-egui/` 存放早期 GUI 原型的残留文件，不参与构建，仅作存档。
-
 ## License
 
 MIT
